@@ -1,4 +1,4 @@
-import { AuditRecord, Store, Person, AuditItem, CatalogosMueble, AuditoriaMueble, MuebleMM } from '../types';
+import { AuditRecord, Store, Person, AuditItem, CatalogosMueble, AuditoriaMueble, MuebleMM, Datos5S, EnvioArea5S, Recorrido5S } from '../types';
 
 // Conexión con la hoja de Google Sheets (Apps Script publicado como aplicación web).
 // Se configura en Vercel: VITE_SHEETS_URL (termina en /exec) y VITE_SHEETS_KEY.
@@ -164,6 +164,15 @@ export const SheetsService = {
     const r = await llamar<{ id: string; folio: string }>('mmGuardar', { auditoria: a });
     return { ...a, id: r.id, folio: r.folio };
   },
+
+  // --- Recorrido 5S de bodegas ---
+
+  getDatos5S: (): Promise<Datos5S> => llamar<Datos5S>('s5Datos'),
+
+  /** Guarda un área y abre el recorrido de la semana si hace falta. Reintentar el mismo envío no duplica. */
+  guardarArea5S: (envio: EnvioArea5S) => llamar<Recorrido5S>('s5GuardarArea', { envio }),
+
+  cerrarRecorrido5S: (folio: string) => llamar<Recorrido5S>('s5Cerrar', { folio }),
 
   /** Convierte un link de Drive (foto o firma) en imagen que se puede mostrar y meter al PDF. */
   getImage: (src: string): Promise<string> => {

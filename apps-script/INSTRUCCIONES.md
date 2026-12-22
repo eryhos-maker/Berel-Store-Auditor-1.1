@@ -81,6 +81,23 @@ Para probar sin tocar la app de todos los días, márcalas solo en **Preview**. 
 - Las **firmas** se guardan como imagen en Drive (Auditorías/Firmas); en la hoja va el link.
 - Puedes corregir datos directo en la hoja. No cambies los nombres de los encabezados (fila 1); el orden de las columnas sí se puede mover.
 
+### Recorrido 5S de bodegas
+
+| Pestaña | Contenido |
+|---|---|
+| `S5_Areas` | Catálogo editable: una fila por área, con quién captura y quién corrige. `setup` la llena solo si está vacía. |
+| `S5_Recorridos` | Una fila por recorrido: tienda, semana, estatus, calificación y críticos. |
+| `S5_Resultados` | Una fila por punto evaluado en cada área. |
+| `S5_Hallazgos` | Una fila por cada "No", con foto, responsable, fecha compromiso y cierre. |
+
+- **Folio:** `5S-AAAAMMDD-0001`. Las fotos van a Drive (Auditorías/Fotos).
+- **Responsable de las prebodegas:** se deja vacío en `S5_Areas`; sale del mapa (`MM_Muebles` → Titular → `MM_Vendedores` → Supervisor).
+- **Encargados de Centro de Color y Bereles:** `setup` los toma de `Personal` (solo activos). Si hay más de uno o ninguno, queda vacío para llenarlo a mano.
+- **No cambies los nombres de tienda ni de área** una vez que haya recorridos: con ellos se detectan los repetidos.
+- En la hoja un hallazgo sin corregir dice "Abierto" aunque ya haya vencido; la app calcula lo vencido con la fecha.
+
+Para activarlo: actualizar el código, correr **setup** una vez y publicar una **versión nueva** (ver "Si cambias el código después").
+
 ## Problemas comunes
 
 | Mensaje en la app | Qué hacer |
