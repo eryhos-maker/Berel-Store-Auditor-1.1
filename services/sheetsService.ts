@@ -1,4 +1,4 @@
-import { AuditRecord, Store, Person, AuditItem, CatalogosMueble, AuditoriaMueble, MuebleMM, Datos5S, EnvioArea5S, Recorrido5S } from '../types';
+import { AuditRecord, Store, Person, AuditItem, CatalogosMueble, AuditoriaMueble, MuebleMM, Datos5S, EnvioArea5S, Hallazgo5S, Recorrido5S } from '../types';
 
 // Conexión con la hoja de Google Sheets (Apps Script publicado como aplicación web).
 // Se configura en Vercel: VITE_SHEETS_URL (termina en /exec) y VITE_SHEETS_KEY.
@@ -181,6 +181,9 @@ export const SheetsService = {
   guardarArea5S: (envio: EnvioArea5S) => llamar<Recorrido5S>('s5GuardarArea', { envio }, 90000),
 
   cerrarRecorrido5S: (folio: string) => llamar<Recorrido5S>('s5Cerrar', { folio }, 90000),
+
+  cerrarHallazgo5S: (cierre: { id: string; cerro: string; comentario: string; foto: string }) =>
+    llamar<Hallazgo5S>('s5CerrarHallazgo', { cierre }, 90000),
 
   /** Convierte un link de Drive (foto o firma) en imagen que se puede mostrar y meter al PDF. */
   getImage: (src: string): Promise<string> => {

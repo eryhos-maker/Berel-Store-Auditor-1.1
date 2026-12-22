@@ -221,3 +221,15 @@ export function etiquetaArea(area: string, familia = ''): string {
   const f = familia.trim().replace(/\s+/g, ' ').toLowerCase();
   return [`Prebodega ${m[1]}`, `Lado ${m[2]}`, f && f[0].toUpperCase() + f.slice(1)].filter(Boolean).join(' · ');
 }
+
+/** "P05" → "P05 Pasillos libres". */
+export const nombrePunto = (id: string) => `${id} ${PUNTOS_5S.find(p => p.id === id)?.nombre || ''}`.trim();
+
+/** Hallazgos sin corregir: vencidos primero, luego críticos, luego por fecha compromiso. */
+export function pendientes5S<H extends { estatus: string; fechaCompromiso: string; critico: boolean }>(hallazgos: H[], hoy: string): H[] {
+  return hallazgos
+    .filter(h => h.estatus === 'Abierto' || h.estatus === 'Vencido')
+    .map(h => ({ ...h, estatus: estaVencido(h, hoy) ? 'Vencido' : 'Abierto' }))
+    .sort((a, b) => Number(b.estatus === 'Vencido') - Number(a.estatus === 'Vencido') || Number(b.critico) - Number(a.critico) ||
+      a.fechaCompromiso.localeCompare(b.fechaCompromiso));
+}

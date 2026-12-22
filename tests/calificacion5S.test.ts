@@ -2,7 +2,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PUNTOS_5S, puntosDe, puntosArea, calificacionArea, calificacionRecorrido, estadoSemana, faltantesArea,
-  fechaCompromisoMax, responsableDeMueble, etiquetaArea, sumarDias, type Resultado5S, type TipoArea,
+  fechaCompromisoMax, responsableDeMueble, etiquetaArea, sumarDias, pendientes5S, type Resultado5S, type TipoArea,
 } from '../services/calificacion5S.ts';
 // Las pruebas de repetidos y guardado corren el Code.gs real sobre una hoja en memoria.
 // @ts-ignore el simulador es JavaScript
@@ -177,6 +177,35 @@ test('Corregido entre un recorrido y otro: sigue siendo repetido, pero P21 sale 
   const rec = mezanine('2027-01-11', { P05: 'No' });
   assert.equal(resultado(rec, 'P05').repetido, true);
   assert.equal(resultado(rec, 'P21').resultado, 'Sí');
+});
+
+test('Marcar corregido desde Pendientes: guarda quién y cuándo, reintentar no cambia nada', () => {
+  mezanine('2027-01-04', { P05: 'No' });
+  const id = hallazgos()[0].id;
+  ponerHoy('2027-01-08');
+  assert.equal(hallazgos()[0].estatus, 'Vencido');
+  assert.throws(() => pedir('s5CerrarHallazgo', { cierre: { id, cerro: 'Francisco', comentario: '' } }), /Falta quién/);
+  const cierre = { id, cerro: 'Francisco', comentario: 'Se movió, "todo"', foto: FOTO };
+  const h = pedir('s5CerrarHallazgo', { cierre });
+  assert.deepEqual([h.estatus, h.fechaCierre, h.cerro, h.comentarioCierre], ['Corregido', '2027-01-08', 'Francisco', 'Se movió, "todo"']);
+  assert.match(h.fotoCierre, /^https:/);
+  assert.deepEqual(pedir('s5CerrarHallazgo', { cierre }), h);
+  assert.throws(() => pedir('s5CerrarHallazgo', { cierre: { ...cierre, cerro: 'Itzel' } }), /Ya lo cerró Francisco/);
+  // Corregido a tiempo, pero vuelve a fallar: sigue siendo repetido y evento.
+  assert.equal(mezanine('2027-01-11', { P05: 'No' }).criticosRepetidos, 1);
+});
+
+test('Un hallazgo que reincidió ya no se cierra: se cierra el nuevo', () => {
+  mezanine('2027-01-04', { P05: 'No' });
+  mezanine('2027-01-11', { P05: 'No' });
+  assert.throws(() => pedir('s5CerrarHallazgo', { cierre: { id: hallazgos()[0].id, cerro: 'X', comentario: 'x' } }), /más nuevo/);
+});
+
+test('Pendientes: vencidos, luego críticos, luego fecha', () => {
+  const h = (id: string, estatus: string, critico: boolean, fechaCompromiso: string) => ({ id, estatus, critico, fechaCompromiso });
+  const l = [h('a', 'Abierto', false, '2027-01-17'), h('b', 'Abierto', true, '2027-01-14'), h('c', 'Abierto', true, '2027-01-13'),
+    h('d', 'Abierto', false, '2027-01-10'), h('e', 'Vencido', true, '2027-01-11'), h('f', 'Corregido', true, '2027-01-01'), h('g', 'Reincidió', true, '2027-01-01')];
+  assert.equal(pendientes5S(l, '2027-01-12').map(x => x.id).join(''), 'edcba');
 });
 
 test('No aplica en el recorrido anterior: no es repetido y el hallazgo sigue abierto', () => {

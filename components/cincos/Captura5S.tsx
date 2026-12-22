@@ -16,7 +16,7 @@ const recordar = (k: string, v: string) => { try { localStorage.setItem(`5s-${k}
 const recordado = (k: string) => { try { return localStorage.getItem(`5s-${k}`) || ''; } catch { return ''; } };
 const sinConexion = (e: unknown) => !!(e as { sinConexion?: boolean }).sinConexion;
 
-const Captura5S: React.FC<{ onSalir: () => void }> = ({ onSalir }) => {
+const Captura5S: React.FC<{ onSalir: () => void; onPendientes: () => void }> = ({ onSalir, onPendientes }) => {
   const [datos, setDatos] = useState<Datos5S | null>(null);
   const [aviso, setAviso] = useState(''); // no se pudo actualizar, pero hay copia en el celular
   const [cargando, setCargando] = useState(true);
@@ -345,7 +345,8 @@ const Captura5S: React.FC<{ onSalir: () => void }> = ({ onSalir }) => {
             </dl>
             <p className="mt-3 text-sm text-fdn-muted">Folio {rec.folio} · Capturó {rec.capturo}</p>
           </section>
-          <button type="button" onClick={onSalir} className="mt-4 w-full min-h-[52px] rounded-xl bg-fdn-surface-2 font-bold">Volver al inicio</button>
+          <button type="button" onClick={onPendientes} className="mt-4 w-full min-h-[52px] rounded-xl bg-fdn-blue text-white font-bold">Ver pendientes 5S</button>
+          <button type="button" onClick={onSalir} className="mt-2 w-full min-h-[52px] rounded-xl bg-fdn-surface-2 font-bold">Volver al inicio</button>
         </>
       )}
 

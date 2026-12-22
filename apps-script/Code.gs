@@ -121,6 +121,8 @@ function ejecutar_(pet) {
       return conCandado_(function () { return guardarArea5S_(pet.envio); });
     case 's5Cerrar':
       return conCandado_(function () { return cerrarRecorrido5S_(pet.folio); });
+    case 's5CerrarHallazgo':
+      return conCandado_(function () { return cerrarHallazgo5S_(pet.cierre); });
     case 'imagen':
       return leerImagen_(pet.url);
     default:
@@ -525,16 +527,38 @@ function datos5S_() {
     semana: lunes_(hoy),
     areas: areas5S_(),
     recorridos: leerObjetos_('S5_Recorridos').map(function (r) { return recorrido5S_(r, resultados[r['Folio']] || []); }),
-    hallazgos: leerObjetos_('S5_Hallazgos').map(function (h) {
-      return {
-        id: h['ID'], folio: h['Folio'], fecha: h['Fecha'], tienda: h['Tienda'], area: h['Área'], s: h['S'], punto: h['Punto'],
-        critico: h['Crítico'] === 'Sí', repetido: h['Repetido'] === 'Sí', responsable: h['Responsable'],
-        fechaCompromiso: h['Fecha compromiso'], estatus: vencido5S_(h, hoy) ? 'Vencido' : h['Estatus'],
-        comentario: h['Comentario'], foto: h['Foto'], hallazgoAnterior: h['Hallazgo anterior'], fechaCierre: h['Fecha cierre'],
-        cerro: h['Cerró'], comentarioCierre: h['Comentario cierre'], fotoCierre: h['Foto cierre'],
-      };
-    }),
+    hallazgos: leerObjetos_('S5_Hallazgos').map(function (h) { return hallazgo5S_(h, hoy); }),
   };
+}
+
+function hallazgo5S_(h, hoy) {
+  return {
+    id: h['ID'], folio: h['Folio'], fecha: h['Fecha'], tienda: h['Tienda'], area: h['Área'], s: h['S'], punto: h['Punto'],
+    critico: h['Crítico'] === 'Sí', repetido: h['Repetido'] === 'Sí', responsable: h['Responsable'],
+    fechaCompromiso: h['Fecha compromiso'], estatus: vencido5S_(h, hoy) ? 'Vencido' : h['Estatus'],
+    comentario: h['Comentario'], foto: h['Foto'], hallazgoAnterior: h['Hallazgo anterior'], fechaCierre: h['Fecha cierre'],
+    cerro: h['Cerró'], comentarioCierre: h['Comentario cierre'], fotoCierre: h['Foto cierre'],
+  };
+}
+
+/** Cierra un hallazgo desde Pendientes. Reintentar el mismo cierre no cambia nada. */
+function cerrarHallazgo5S_(c) {
+  c = c || {};
+  var cerro = String(c.cerro || '').trim();
+  var comentario = String(c.comentario || '').trim();
+  if (!cerro || !comentario) throw new Error('Falta quién cierra y qué se hizo.');
+  var h = buscarObjeto_('S5_Hallazgos', 'ID', c.id);
+  if (!h) throw new Error('Ese hallazgo ya no existe: el área se volvió a capturar. Actualiza la pantalla.');
+  if (h['Estatus'] === 'Corregido') {
+    if (h['Cerró'] === cerro && h['Comentario cierre'] === comentario) return hallazgo5S_(h, hoy_());
+    throw new Error('Ya lo cerró ' + h['Cerró'] + ' el ' + h['Fecha cierre'] + '.');
+  }
+  if (h['Estatus'] !== 'Abierto') throw new Error('Volvió a fallar en otro recorrido: cierra el hallazgo más nuevo.');
+  actualizarFila_('S5_Hallazgos', 'ID', c.id, {
+    'Estatus': 'Corregido', 'Fecha cierre': hoy_(), 'Cerró': cerro, 'Comentario cierre': comentario,
+    'Foto cierre': guardarImagen_(c.foto, 'Fotos', h['Folio'] + '_' + h['Punto'] + '_despues'),
+  });
+  return hallazgo5S_(buscarObjeto_('S5_Hallazgos', 'ID', c.id), hoy_());
 }
 
 function recorrido5S_(r, filas) {
