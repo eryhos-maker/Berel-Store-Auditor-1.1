@@ -25,6 +25,9 @@ export interface Borrador5S {
   respuestas: Record<string, Respuesta5S>;
 }
 
+/** El celular solo baja el detalle reciente; lo abierto siempre llega. */
+export const DIAS_CELULAR = 60;
+
 /** Hoy en México (AAAA-MM-DD), igual que el script de la hoja. */
 export const hoyMexico = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 

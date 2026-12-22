@@ -93,6 +93,7 @@ Para probar sin tocar la app de todos los días, márcalas solo en **Preview**. 
 - **Folio:** `5S-AAAAMMDD-0001`. Las fotos van a Drive (Auditorías/Fotos).
 - **Responsable de las prebodegas:** se deja vacío en `S5_Areas`; sale del mapa (`MM_Muebles` → Titular → `MM_Vendedores` → Supervisor).
 - **Encargados de Centro de Color y Bereles:** `setup` los toma de `Personal` (solo activos). Si hay más de uno o ninguno, queda vacío para llenarlo a mano.
+- **Para editar áreas y encargados:** consola → **5S** → *Áreas*. El CSV sale de *Historial y CSV*.
 - **No cambies los nombres de tienda ni de área** una vez que haya recorridos: con ellos se detectan los repetidos.
 - Los hallazgos se cierran en la app: inicio → **Pendientes 5S** → *Marcar corregido*.
 - En la hoja un hallazgo sin corregir dice "Abierto" aunque ya haya vencido; la app calcula lo vencido con la fecha.

@@ -153,6 +153,20 @@ export interface Area5S {
   frecuenciaDias: number;
 }
 
+/** Fila de S5_Areas para editarla en la consola (incluye inactivas). */
+export interface AreaCatalogo5S {
+  id: string; // "" = nueva
+  tienda: string;
+  area: string;
+  tipo: 'M' | 'P' | 'C' | 'B';
+  mueble: string;
+  captura: string;
+  responsable: string;
+  responsableMapa: string; // solo prebodegas: el que sale del mapa de muebles
+  frecuenciaDias: number;
+  activo: boolean;
+}
+
 export interface Resultado5SFila {
   area: string;
   s: string;

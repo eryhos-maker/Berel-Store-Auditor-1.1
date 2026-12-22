@@ -233,3 +233,36 @@ export function pendientes5S<H extends { estatus: string; fechaCompromiso: strin
     .sort((a, b) => Number(b.estatus === 'Vencido') - Number(a.estatus === 'Vencido') || Number(b.critico) - Number(a.critico) ||
       a.fechaCompromiso.localeCompare(b.fechaCompromiso));
 }
+
+/**
+ * Recorridos no hechos de UNA tienda, con la misma regla que el semáforo. Uno por semana en las semanales;
+ * en las de cada 15 días, uno por cada vez que se pasó el plazo (no se repite mientras siga sin visita).
+ */
+export function noRealizados(recorridos: RecorridoResumen[], frecuenciaDias: number, hoy: string): { semana: string; fecha: string }[] {
+  const primero = recorridos.reduce((m, r) => (!m || r.fecha < m ? r.fecha : m), '');
+  const lista: { semana: string; fecha: string }[] = [];
+  if (!primero) return lista;
+  for (let s = lunesDe(primero); s <= hoy; s = sumarDias(s, 7)) {
+    const e = estadoSemana(recorridos, frecuenciaDias, s, hoy);
+    if (!e.noRealizado) continue;
+    // Semanal: el lunes que tocaba. Cada 15 días: el día en que se pasó el plazo.
+    const fecha = frecuenciaDias <= 7 ? s : sumarDias(e.recorrido?.fecha || primero, frecuenciaDias + 1);
+    if (lista[lista.length - 1]?.fecha !== fecha) lista.push({ semana: s, fecha });
+  }
+  return lista;
+}
+
+/** Los puntos que más salen "No" (sin contar P21, que es automático). */
+export function puntosQueMasFallan(resultados: { punto: string; resultado: string }[], cuantos = 5) {
+  const cuenta = new Map<string, { punto: string; fallas: number; evaluados: number }>();
+  resultados.forEach(r => {
+    if (r.punto === PUNTO_AUTOMATICO || r.resultado === 'No aplica') return;
+    const c = cuenta.get(r.punto) || { punto: r.punto, fallas: 0, evaluados: 0 };
+    c.evaluados++;
+    if (r.resultado === 'No') c.fallas++;
+    cuenta.set(r.punto, c);
+  });
+  return Array.from(cuenta.values()).filter(c => c.fallas)
+    .sort((a, b) => b.fallas - a.fallas || b.fallas / b.evaluados - a.fallas / a.evaluados || a.punto.localeCompare(b.punto))
+    .slice(0, cuantos);
+}

@@ -1,4 +1,4 @@
-import { AuditRecord, Store, Person, AuditItem, CatalogosMueble, AuditoriaMueble, MuebleMM, Datos5S, EnvioArea5S, Hallazgo5S, Recorrido5S } from '../types';
+import { AuditRecord, Store, Person, AuditItem, CatalogosMueble, AuditoriaMueble, MuebleMM, AreaCatalogo5S, Datos5S, EnvioArea5S, Hallazgo5S, Recorrido5S } from '../types';
 
 // Conexión con la hoja de Google Sheets (Apps Script publicado como aplicación web).
 // Se configura en Vercel: VITE_SHEETS_URL (termina en /exec) y VITE_SHEETS_KEY.
@@ -175,7 +175,12 @@ export const SheetsService = {
 
   // --- Recorrido 5S de bodegas ---
 
-  getDatos5S: (): Promise<Datos5S> => llamar<Datos5S>('s5Datos', {}, 60000),
+  /** `dias` limita el detalle a lo reciente (celular). Sin él llega todo el historial (consola). */
+  getDatos5S: (dias = 0): Promise<Datos5S> => llamar<Datos5S>('s5Datos', { dias }, 60000),
+
+  getAreas5S: () => llamar<AreaCatalogo5S[]>('s5Areas', {}, 60000),
+
+  guardarArea5SCatalogo: (area: AreaCatalogo5S) => llamar<AreaCatalogo5S[]>('s5AreaGuardar', { area }, 90000),
 
   /** Guarda un área y abre el recorrido de la semana si hace falta. Reintentar el mismo envío no duplica. */
   guardarArea5S: (envio: EnvioArea5S) => llamar<Recorrido5S>('s5GuardarArea', { envio }, 90000),

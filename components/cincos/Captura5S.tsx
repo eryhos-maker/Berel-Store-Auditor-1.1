@@ -4,7 +4,7 @@ import { SheetsService } from '../../services/sheetsService';
 import { calificacionArea, estadoSemana, etiquetaArea, mensajeSemaforo } from '../../services/calificacion5S';
 import { lunesDeSemana, mismoNombre } from '../../services/calificacionMueble';
 import {
-  armarEnvio, Borrador5S, borradorDeEnviada, borradorNuevo, Borradores5S, claveBorrador, hoyMexico,
+  armarEnvio, Borrador5S, borradorDeEnviada, borradorNuevo, Borradores5S, claveBorrador, DIAS_CELULAR, hoyMexico,
 } from '../../services/borradores5S';
 import AreaCaptura5S from './AreaCaptura5S';
 import { Semaforo5SChip } from './Semaforo5S';
@@ -83,7 +83,7 @@ const Captura5S: React.FC<{ onSalir: () => void; onPendientes: () => void }> = (
     const inicio = Date.now();
     setCargando(true);
     try {
-      const d = await SheetsService.getDatos5S();
+      const d = await SheetsService.getDatos5S(DIAS_CELULAR);
       // Lo que se envió mientras llegaba esta respuesta es más nuevo que ella.
       ponerDatos(recibidos.current.filter(x => x.t >= inicio).reduce((x, y) => integrar(x, y.rec), d));
       setAviso('');

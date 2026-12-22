@@ -4,7 +4,7 @@ import { SheetsService } from '../../services/sheetsService';
 import { comprimirFoto } from '../../services/fotos';
 import { etiquetaArea, nombrePunto, pendientes5S } from '../../services/calificacion5S';
 import { lunesDeSemana, mismoNombre } from '../../services/calificacionMueble';
-import { Borradores5S, hoyMexico } from '../../services/borradores5S';
+import { Borradores5S, DIAS_CELULAR, hoyMexico } from '../../services/borradores5S';
 import ImagenDrive from '../ImagenDrive';
 import { SemaforoTiendas } from './Semaforo5S';
 import { Icono, Seccion } from '../marca';
@@ -98,7 +98,7 @@ const Pendientes5S: React.FC = () => {
     setCargando(true);
     setError('');
     try {
-      const d = await SheetsService.getDatos5S();
+      const d = await SheetsService.getDatos5S(DIAS_CELULAR);
       setDatos(d);
       Borradores5S.guardarDatos(d).catch(console.error);
     } catch (e) {
