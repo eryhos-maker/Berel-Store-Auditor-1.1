@@ -8,23 +8,31 @@ const SHEETS_KEY = import.meta.env.VITE_SHEETS_KEY || '';
 const NO_CONFIGURADO = 'Falta configurar la conexión con Google Sheets (VITE_SHEETS_URL y VITE_SHEETS_KEY en Vercel).';
 
 // Text/plain evita la consulta previa de CORS que Apps Script no contesta.
-async function llamar<T>(accion: string, datos: Record<string, unknown> = {}): Promise<T> {
+async function llamar<T>(accion: string, datos: Record<string, unknown> = {}, limiteMs = 0): Promise<T> {
   if (!SHEETS_URL || !SHEETS_KEY) throw new Error(NO_CONFIGURADO);
   let resp: Response;
+  // Con mala señal la petición puede quedarse colgada: el límite la corta para poder reintentar.
+  const corte = limiteMs ? new AbortController() : null;
+  const reloj = corte && setTimeout(() => corte.abort(), limiteMs);
   try {
     resp = await fetch(SHEETS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ ...datos, accion, clave: SHEETS_KEY }),
+      ...(corte && { signal: corte.signal }),
     });
   } catch {
-    throw new Error('No se pudo conectar con Google Sheets. Revisa tu señal de internet e intenta de nuevo.');
+    if (reloj) clearTimeout(reloj);
+    throw Object.assign(new Error('No se pudo conectar con Google Sheets. Revisa tu señal de internet e intenta de nuevo.'), { sinConexion: true });
   }
   let json: { ok: boolean; datos?: T; error?: string };
   try {
     json = await resp.json();
   } catch {
+    if (corte?.signal.aborted) throw Object.assign(new Error('La señal está muy lenta. Intenta de nuevo.'), { sinConexion: true });
     throw new Error('La hoja no respondió bien. Revisa que la dirección del script termine en /exec y que esté publicado para "Cualquier usuario".');
+  } finally {
+    if (reloj) clearTimeout(reloj);
   }
   if (!json.ok) throw new Error(json.error || 'Error desconocido en la hoja.');
   return json.datos as T;
@@ -167,12 +175,12 @@ export const SheetsService = {
 
   // --- Recorrido 5S de bodegas ---
 
-  getDatos5S: (): Promise<Datos5S> => llamar<Datos5S>('s5Datos'),
+  getDatos5S: (): Promise<Datos5S> => llamar<Datos5S>('s5Datos', {}, 60000),
 
   /** Guarda un área y abre el recorrido de la semana si hace falta. Reintentar el mismo envío no duplica. */
-  guardarArea5S: (envio: EnvioArea5S) => llamar<Recorrido5S>('s5GuardarArea', { envio }),
+  guardarArea5S: (envio: EnvioArea5S) => llamar<Recorrido5S>('s5GuardarArea', { envio }, 90000),
 
-  cerrarRecorrido5S: (folio: string) => llamar<Recorrido5S>('s5Cerrar', { folio }),
+  cerrarRecorrido5S: (folio: string) => llamar<Recorrido5S>('s5Cerrar', { folio }, 90000),
 
   /** Convierte un link de Drive (foto o firma) en imagen que se puede mostrar y meter al PDF. */
   getImage: (src: string): Promise<string> => {

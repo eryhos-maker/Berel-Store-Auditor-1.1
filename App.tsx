@@ -8,9 +8,10 @@ const AuditForm = lazy(() => import('./components/AuditForm'));
 const ReportView = lazy(() => import('./components/ReportView'));
 const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const CapturaMueble = lazy(() => import('./components/mueble/CapturaMueble'));
+const Captura5S = lazy(() => import('./components/cincos/Captura5S'));
 const ReporteMueble = lazy(() => import('./components/mueble/ReporteMueble'));
 
-type ViewState = 'HOME' | 'AUDIT' | 'REPORT' | 'ADMIN' | 'MUEBLE' | 'MUEBLE_OK';
+type ViewState = 'HOME' | 'AUDIT' | 'REPORT' | 'ADMIN' | 'MUEBLE' | 'MUEBLE_OK' | 'CINCOS';
 
 // Internal Loading Component for Suspense
 const LoadingSpinner = () => (
@@ -90,6 +91,11 @@ const App: React.FC = () => {
                 desc: 'Imagen, piso de venta, maquinaria y atención en las tiendas Berel.',
                 etiquetas: ['Tiendas Berel'], quien: 'Coordinación Berel o Gerencia',
               },
+              {
+                titulo: 'Recorrido 5S de bodegas', icono: 'bodega' as const, azul: false, accion: 'Iniciar recorrido', onClick: () => setView('CINCOS'),
+                desc: 'Orden, limpieza y seguridad en mezanine, prebodegas y bodegas. Se guarda área por área.',
+                etiquetas: ['Bodegas', 'Lunes'], quien: 'Jefa de Operaciones y Coordinación Berel',
+              },
             ].map(t => (
               <article key={t.titulo} className="bg-fdn-surface border border-fdn-line rounded-2xl p-3.5 grid gap-2.5 shadow-fdn min-w-0">
                 <div className="flex gap-3 items-start">
@@ -150,6 +156,13 @@ const App: React.FC = () => {
               onGuardado={a => { setMuebleGuardado(a); setView('MUEBLE_OK'); }}
               onCancel={() => setView('HOME')}
             />
+          </div>
+        )}
+
+        {view === 'CINCOS' && (
+          <div className="min-h-screen w-full animate-fade-in">
+            <BarraFDN titulo="Recorrido 5S de bodegas" accion="Inicio" onAccion={() => setView('HOME')} />
+            <Captura5S onSalir={() => setView('HOME')} />
           </div>
         )}
 
