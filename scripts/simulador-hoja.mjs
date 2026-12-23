@@ -3,6 +3,8 @@
 //
 //   node scripts/simulador-hoja.mjs            → escucha en http://localhost:8788/exec (clave: prueba)
 //   SIM_DATOS=ruta.json node scripts/...       → guarda el estado en ese archivo entre reinicios
+//   SIM_DEMO=1 node scripts/...                → empieza con áreas, muebles y personal inventados
+//   SIM_HOY=2027-01-04 node scripts/...        → el script cree que hoy es esa fecha
 //
 // En la app: VITE_SHEETS_URL=http://localhost:8788/exec  VITE_SHEETS_KEY=prueba
 import fs from 'node:fs';
@@ -11,13 +13,16 @@ import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { cargarDemo } from './datos-demo.mjs';
 
 const raiz = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUERTO = Number(process.env.SIM_PUERTO || 8788);
 const ARCHIVO = process.env.SIM_DATOS || '';
 
 // ---------------------------------------------------------------- estado
-let estado = { hojas: {}, archivos: {}, carpetas: { root: { nombre: 'Mi unidad', padre: null } }, props: { CLAVE: 'prueba' } };
+const vacio = () => ({ hojas: {}, archivos: {}, carpetas: { root: { nombre: 'Mi unidad', padre: null } }, props: { CLAVE: 'prueba' } });
+let estado = vacio();
+let hoySimulado = process.env.SIM_HOY || '';
 if (ARCHIVO && fs.existsSync(ARCHIVO)) estado = JSON.parse(fs.readFileSync(ARCHIVO, 'utf8'));
 const guardar = () => { if (ARCHIVO) fs.writeFileSync(ARCHIVO, JSON.stringify(estado)); };
 
@@ -148,11 +153,19 @@ const globales = {
   Logger: { log: m => console.log('[Logger]', m) },
   console,
 };
+globales.ahoraSimulado = () => (hoySimulado ? `${hoySimulado}T18:00:00Z` : ''); // mediodía en México
 const ctx = vm.createContext(globales);
+// new Date() sin argumentos regresa la fecha simulada, si hay.
+vm.runInContext(`{
+  const Real = Date;
+  globalThis.Date = class extends Real {
+    constructor(...a) { if (!a.length && ahoraSimulado()) super(ahoraSimulado()); else super(...a); }
+  };
+}`, ctx);
 vm.runInContext(fs.readFileSync(path.join(raiz, 'apps-script', 'Code.gs'), 'utf8'), ctx, { filename: 'Code.gs' });
 
 // ---------------------------------------------------------------- servidor
-http.createServer((req, res) => {
+const servidor = http.createServer((req, res) => {
   const cors = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' };
   if (req.method === 'GET' && req.url.startsWith('/estado')) {
     res.writeHead(200, cors);
@@ -174,6 +187,20 @@ http.createServer((req, res) => {
     res.writeHead(200, cors);
     res.end(salida);
   });
-}).listen(PUERTO, () => console.log(`Simulador de la hoja en http://localhost:${PUERTO}/exec (clave: ${estado.props.CLAVE})`));
+});
 
-export { ctx };
+/** Para las pruebas: hoja vacía, fecha simulada y petición directa sin abrir el servidor. */
+const reiniciar = () => { estado = vacio(); hoySimulado = ''; };
+const ponerHoy = fecha => { hoySimulado = fecha; };
+const pedir = (accion, datos = {}) => {
+  const r = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ ...datos, accion, clave: estado.props.CLAVE }) } }).texto);
+  if (!r.ok) throw new Error(r.error);
+  return r.datos;
+};
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.env.SIM_DEMO && !Object.keys(estado.hojas).length) { cargarDemo(ctx); guardar(); }
+  servidor.listen(PUERTO, () => console.log(`Simulador de la hoja en http://localhost:${PUERTO}/exec (clave: ${estado.props.CLAVE})`));
+}
+
+export { ctx, reiniciar, ponerHoy, pedir };

@@ -8,9 +8,11 @@ const AuditForm = lazy(() => import('./components/AuditForm'));
 const ReportView = lazy(() => import('./components/ReportView'));
 const AdminConsole = lazy(() => import('./components/AdminConsole'));
 const CapturaMueble = lazy(() => import('./components/mueble/CapturaMueble'));
+const Captura5S = lazy(() => import('./components/cincos/Captura5S'));
+const Pendientes5S = lazy(() => import('./components/cincos/Pendientes5S'));
 const ReporteMueble = lazy(() => import('./components/mueble/ReporteMueble'));
 
-type ViewState = 'HOME' | 'AUDIT' | 'REPORT' | 'ADMIN' | 'MUEBLE' | 'MUEBLE_OK';
+type ViewState = 'HOME' | 'AUDIT' | 'REPORT' | 'ADMIN' | 'MUEBLE' | 'MUEBLE_OK' | 'CINCOS' | 'CINCOS_PENDIENTES';
 
 // Internal Loading Component for Suspense
 const LoadingSpinner = () => (
@@ -90,6 +92,12 @@ const App: React.FC = () => {
                 desc: 'Imagen, piso de venta, maquinaria y atención en las tiendas Berel.',
                 etiquetas: ['Tiendas Berel'], quien: 'Coordinación Berel o Gerencia',
               },
+              {
+                titulo: 'Recorrido 5S de bodegas', icono: 'bodega' as const, azul: false, accion: 'Iniciar recorrido', onClick: () => setView('CINCOS'),
+                desc: 'Orden, limpieza y seguridad en mezanine, prebodegas y bodegas. Se guarda área por área.',
+                etiquetas: ['Bodegas', 'Lunes'], quien: 'Jefa de Operaciones y Coordinación Berel',
+                segunda: { texto: 'Pendientes 5S', onClick: () => setView('CINCOS_PENDIENTES') },
+              },
             ].map(t => (
               <article key={t.titulo} className="bg-fdn-surface border border-fdn-line rounded-2xl p-3.5 grid gap-2.5 shadow-fdn min-w-0">
                 <div className="flex gap-3 items-start">
@@ -108,6 +116,11 @@ const App: React.FC = () => {
                 <button onClick={t.onClick} className="min-h-[44px] rounded-xl bg-fdn-red hover:bg-fdn-red-ink text-white font-extrabold text-[15.2px] px-4">
                   {t.accion}
                 </button>
+                {'segunda' in t && t.segunda && (
+                  <button onClick={t.segunda.onClick} className="min-h-[44px] rounded-xl bg-fdn-surface-2 text-fdn-fg font-extrabold text-[15.2px] px-4">
+                    {t.segunda.texto}
+                  </button>
+                )}
               </article>
             ))}
           </div>
@@ -150,6 +163,20 @@ const App: React.FC = () => {
               onGuardado={a => { setMuebleGuardado(a); setView('MUEBLE_OK'); }}
               onCancel={() => setView('HOME')}
             />
+          </div>
+        )}
+
+        {view === 'CINCOS' && (
+          <div className="min-h-screen w-full animate-fade-in">
+            <BarraFDN titulo="Recorrido 5S de bodegas" accion="Inicio" onAccion={() => setView('HOME')} />
+            <Captura5S onSalir={() => setView('HOME')} onPendientes={() => setView('CINCOS_PENDIENTES')} />
+          </div>
+        )}
+
+        {view === 'CINCOS_PENDIENTES' && (
+          <div className="min-h-screen w-full animate-fade-in">
+            <BarraFDN titulo="Pendientes 5S" accion="Inicio" onAccion={() => setView('HOME')} />
+            <Pendientes5S />
           </div>
         )}
 

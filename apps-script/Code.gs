@@ -11,7 +11,7 @@
  * Fotos y firmas se guardan en Drive (Auditorías/Fotos y Auditorías/Firmas); en la hoja va el link.
  */
 
-var VERSION_SCRIPT = '1.0';
+var VERSION_SCRIPT = '1.2';
 var ZONA = 'America/Mexico_City';
 
 // Pestañas y encabezados (fila 1). El orden puede cambiar en la hoja: se busca por nombre.
@@ -32,13 +32,23 @@ var ESQUEMA = {
     'Registrado'],
   MM_Resultados: ['Folio', 'Punto', 'Bloque', 'Descripción', 'Resultado', 'Puntos posibles', 'Puntos obtenidos', 'Observación'],
   MM_Evidencias: ['Folio', 'Punto', 'Foto', 'Acción correctiva', 'Responsable', 'Fecha compromiso'],
+  // Recorrido 5S de bodegas. S5_Areas es el catálogo editable; lo demás lo llena la app.
+  S5_Areas: ['ID', 'Tienda', 'Área', 'Tipo', 'Mueble', 'Captura', 'Responsable', 'Frecuencia días', 'Activo'],
+  S5_Recorridos: ['ID', 'Folio', 'Tienda', 'Semana', 'Fecha', 'Capturó', 'Estatus', 'Calificación', 'Críticos fallados',
+    'Críticos repetidos', 'Registrado', 'Cerrado'],
+  S5_Resultados: ['Folio', 'Fecha', 'Tienda', 'Área', 'S', 'Punto', 'Resultado', 'Crítico', 'Repetido', 'Responsable',
+    'Puntos posibles', 'Puntos obtenidos', 'Comentario'],
+  S5_Hallazgos: ['ID', 'Folio', 'Fecha', 'Tienda', 'Área', 'S', 'Punto', 'Crítico', 'Repetido', 'Responsable',
+    'Fecha compromiso', 'Estatus', 'Comentario', 'Foto', 'Hallazgo anterior', 'Fecha cierre', 'Cerró', 'Comentario cierre',
+    'Foto cierre'],
 };
 
 // Catálogos que se pueden dar de alta por la app y su columna clave (no se repite).
 var CATALOGOS_MM = { MM_Muebles: 'Número', MM_Vendedores: 'Nómina', MM_Auditores: 'Nómina' };
 
 // Columnas que se guardan como número (para poder sumar y promediar en la hoja). Las demás, como texto.
-var NUMERICAS = ['Puntaje', 'Puntos', 'Horas', 'Puntos posibles', 'Puntos obtenidos', 'Calificación'];
+var NUMERICAS = ['Puntaje', 'Puntos', 'Horas', 'Puntos posibles', 'Puntos obtenidos', 'Calificación',
+  'Frecuencia días', 'Críticos repetidos'];
 
 // ---------------------------------------------------------------- entrada
 
@@ -105,6 +115,18 @@ function ejecutar_(pet) {
       return conCandado_(function () { return { borradas: borrarFilas_('MM_Muebles', 'Número', pet.numero) }; });
     case 'mmGuardar':
       return conCandado_(function () { return guardarAuditoriaMueble_(pet.auditoria); });
+    case 's5Datos':
+      return datos5S_(pet.dias);
+    case 's5Areas':
+      return catalogoAreas5S_();
+    case 's5AreaGuardar':
+      return conCandado_(function () { return guardarAreaCatalogo5S_(pet.area); });
+    case 's5GuardarArea':
+      return conCandado_(function () { return guardarArea5S_(pet.envio); });
+    case 's5Cerrar':
+      return conCandado_(function () { return cerrarRecorrido5S_(pet.folio); });
+    case 's5CerrarHallazgo':
+      return conCandado_(function () { return cerrarHallazgo5S_(pet.cierre); });
     case 'imagen':
       return leerImagen_(pet.url);
     default:
@@ -134,6 +156,7 @@ function setup() {
   carpeta_('Fotos');
   carpeta_('Firmas');
   resumenMensual_(true);
+  sembrarAreas5S_();
   var msg = creadas.length ? 'Pestañas creadas: ' + creadas.join(', ') : 'Todas las pestañas ya existían.';
   Logger.log(msg);
   return msg;
@@ -433,6 +456,416 @@ function lunes_(fecha) {
   return f.toISOString().slice(0, 10);
 }
 
+// ---------------------------------------------------------------- Recorrido 5S de bodegas
+
+// [código, S, áreas (M, P, C, B), crítico]. Igual que services/calificacion5S.ts (una prueba lo revisa).
+var PUNTOS_5S = [
+  ['P01', 'Clasificar', 'MPCB', true], ['P02', 'Clasificar', 'MCB', false], ['P03', 'Clasificar', 'CB', false],
+  ['P04', 'Clasificar', 'MPCB', false], ['P05', 'Ordenar', 'MCB', true], ['P06', 'Ordenar', 'MCB', false],
+  ['P07', 'Ordenar', 'P', false], ['P08', 'Ordenar', 'MCB', false], ['P09', 'Ordenar', 'MCB', true],
+  ['P10', 'Ordenar', 'P', true], ['P11', 'Ordenar', 'MCB', true], ['P12', 'Ordenar', 'CB', true],
+  ['P13', 'Limpiar', 'MCB', false], ['P14', 'Limpiar', 'P', false], ['P15', 'Limpiar', 'MCB', true],
+  ['P16', 'Estandarizar', 'MPCB', false], ['P17', 'Estandarizar', 'MPCB', false], ['P18', 'Estandarizar', 'MCB', true],
+  ['P19', 'Estandarizar', 'MCB', false], ['P20', 'Disciplina', 'MCB', false], ['P21', 'Disciplina', 'MPCB', false],
+];
+
+function puntos5S_(tipo) {
+  return PUNTOS_5S.filter(function (p) { return p[2].indexOf(tipo) >= 0; });
+}
+
+/** Llena S5_Areas la primera vez. Si ya tiene filas no toca nada: el catálogo se edita en la hoja o en la consola. */
+function sembrarAreas5S_() {
+  if (leerObjetos_('S5_Areas').length) return 0;
+  var personal = leerObjetos_('Personal').filter(activo_).filter(function (p) { return p['Rol'] === 'Gerente'; });
+  // El encargado se toma de Personal (el departamento termina con "· <tienda>"). Si no hay exactamente uno, queda vacío.
+  var encargado = function (tienda) {
+    var de = personal.filter(function (p) { return mismoNombre_(String(p['Departamento']).split('·').pop(), tienda); });
+    return de.length === 1 ? de[0]['Nombre'] : '';
+  };
+  var filas = [];
+  var area = function (id, tienda, nombre, tipo, mueble, captura, responsable, dias) {
+    filas.push({ 'ID': id, 'Tienda': tienda, 'Área': nombre, 'Tipo': tipo, 'Mueble': mueble, 'Captura': captura,
+      'Responsable': responsable, 'Frecuencia días': dias, 'Activo': 'Sí' });
+  };
+  area('FM-MEZ', 'Ferre Mina', 'Mezanine', 'M', '', 'Itzel', 'Francisco', 7);
+  for (var n = 1; n <= 14; n++) {
+    ['A', 'B'].forEach(function (lado) {
+      var nn = ('0' + n).slice(-2);
+      // El responsable se busca en el mapa de muebles; por eso va vacío.
+      area('FM-' + nn + lado, 'Ferre Mina', 'Prebodega ' + nn + '-' + lado, 'P', 'M-' + n + lado, 'Itzel', '', 7);
+    });
+  }
+  area('CC-BOD', 'Centro de Color', 'Bodega', 'C', '', 'Itzel', encargado('Centro de Color'), 7);
+  [['ZIN', 'Zinacantepec', 'Bodega'], ['TEP', 'Tepeji', 'Bodega'], ['JIL', 'Jilotepec', 'Bodega'], ['ATL', 'Atlacomulco', 'Piso'],
+    ['JOC', 'Jocotitlán', 'Piso'], ['SFR', 'San Francisco', 'Piso'], ['CAN', 'Canalejas', 'Piso']].forEach(function (b) {
+    area(b[0] + '-' + (b[2] === 'Piso' ? 'PIS' : 'BOD'), 'Berel ' + b[1], b[2], 'B', '', 'Gabriel', encargado('Berel ' + b[1]), 15);
+  });
+  return agregarFilas_('S5_Areas', filas);
+}
+
+/** Áreas activas con su familia y responsable. En prebodegas: mueble → titular → supervisor. */
+function areas5S_() {
+  var muebles = {};
+  leerObjetos_('MM_Muebles').forEach(function (m) { muebles[m['Número']] = m; });
+  var vendedores = leerObjetos_('MM_Vendedores').filter(activo_);
+  return leerObjetos_('S5_Areas').filter(activo_).map(function (a) {
+    var m = muebles[a['Mueble']] || {};
+    var responsable = a['Responsable'];
+    if (a['Tipo'] === 'P') {
+      var v = vendedores.filter(function (x) { return mismoNombre_(x['Nombre'], m['Titular']); })[0];
+      responsable = v ? v['Supervisor'] : '';
+    }
+    return {
+      id: a['ID'], tienda: a['Tienda'], area: a['Área'], tipo: a['Tipo'], mueble: a['Mueble'], familia: m['Familias'] || '',
+      captura: a['Captura'], responsable: responsable || '', frecuenciaDias: Number(a['Frecuencia días']) || 7,
+    };
+  });
+}
+
+/** S5_Areas completo (también inactivas) para editarlo en la consola. */
+function catalogoAreas5S_() {
+  var mapa = {};
+  areas5S_().forEach(function (a) { mapa[a.id] = a.responsable; });
+  return leerObjetos_('S5_Areas').map(function (a) {
+    return {
+      id: a['ID'], tienda: a['Tienda'], area: a['Área'], tipo: a['Tipo'], mueble: a['Mueble'], captura: a['Captura'],
+      responsable: a['Responsable'], responsableMapa: a['Tipo'] === 'P' ? mapa[a['ID']] || '' : '',
+      frecuenciaDias: Number(a['Frecuencia días']) || 7, activo: activo_(a),
+    };
+  });
+}
+
+/** Alta (sin ID) o cambio de un área. Tienda, nombre y tipo no cambian: con ellos se detectan los repetidos. */
+function guardarAreaCatalogo5S_(a) {
+  a = a || {};
+  var t = function (v) { return String(v || '').trim(); };
+  var todas = leerObjetos_('S5_Areas');
+  var previa = a.id ? todas.filter(function (x) { return x['ID'] === a.id; })[0] : null;
+  if (a.id && !previa) throw new Error('No se encontró esa área. Actualiza la pantalla.');
+  var tienda = previa ? previa['Tienda'] : t(a.tienda);
+  var nombre = previa ? previa['Área'] : t(a.area);
+  var tipo = previa ? previa['Tipo'] : t(a.tipo);
+  var dias = Number(a.frecuenciaDias);
+  if (!tienda || !nombre || !t(a.captura)) throw new Error('Faltan la tienda, el nombre del área o quién captura.');
+  if (['M', 'P', 'C', 'B'].indexOf(tipo) < 0) throw new Error('El tipo debe ser M, P, C o B.');
+  if (dias !== 7 && dias !== 15) throw new Error('La frecuencia debe ser de 7 o 15 días.');
+  if (tipo === 'P' && !t(a.mueble)) throw new Error('Falta el mueble de abajo.');
+  if (!previa) {
+    if (nombre === 'General') throw new Error('"General" se reserva para los recorridos no hechos.');
+    if (tipo === 'P' && !/^Prebodega \d{2}-[AB]$/.test(nombre)) throw new Error('Una prebodega se nombra así: Prebodega 15-A.');
+    if (tipo !== 'P' && nombre.indexOf('Prebodega') === 0) throw new Error('Para una prebodega elige el tipo Prebodega.');
+    // Si solo cambia un acento o una mayúscula, es la misma tienda y no una nueva.
+    var igual = todas.filter(function (x) { return mismoNombre_(x['Tienda'], tienda); })[0];
+    if (igual) tienda = igual['Tienda'];
+    if (todas.some(function (x) { return x['Tienda'] === tienda && mismoNombre_(x['Área'], nombre); })) {
+      throw new Error('Ya existe ' + nombre + ' en ' + tienda + '. Si está inactiva, vuelve a activarla.');
+    }
+  }
+  var fila = {
+    'Tienda': tienda, 'Área': nombre, 'Tipo': tipo, 'Mueble': t(a.mueble), 'Captura': t(a.captura),
+    'Responsable': tipo === 'P' ? '' : t(a.responsable), 'Frecuencia días': dias, 'Activo': a.activo === false ? 'No' : 'Sí',
+  };
+  if (previa) actualizarFila_('S5_Areas', 'ID', a.id, fila); else agregarFila_('S5_Areas', fila);
+  // Quién captura y la frecuencia son de toda la tienda.
+  todas.forEach(function (x) {
+    if (x['Tienda'] !== tienda || x['ID'] === a.id) return;
+    if (x['Captura'] !== fila['Captura'] || Number(x['Frecuencia días']) !== dias) {
+      actualizarFila_('S5_Areas', 'ID', x['ID'], { 'Captura': fila['Captura'], 'Frecuencia días': dias });
+    }
+  });
+  return catalogoAreas5S_();
+}
+
+/** `dias`: solo manda el detalle de ese periodo (los recorridos y los hallazgos abiertos llegan siempre). */
+function datos5S_(dias) {
+  var hoy = hoy_();
+  var corte = Number(dias) ? sumarDias_(hoy, -Number(dias)) : '';
+  var resultados = {};
+  leerObjetos_('S5_Resultados').forEach(function (r) { if (r['Fecha'] >= corte) (resultados[r['Folio']] = resultados[r['Folio']] || []).push(r); });
+  return {
+    hoy: hoy,
+    semana: lunes_(hoy),
+    areas: areas5S_(),
+    recorridos: leerObjetos_('S5_Recorridos').map(function (r) { return recorrido5S_(r, resultados[r['Folio']] || []); }),
+    hallazgos: leerObjetos_('S5_Hallazgos').filter(function (h) { return h['Fecha'] >= corte || h['Estatus'] === 'Abierto'; })
+      .map(function (h) { return hallazgo5S_(h, hoy); }),
+  };
+}
+
+function hallazgo5S_(h, hoy) {
+  return {
+    id: h['ID'], folio: h['Folio'], fecha: h['Fecha'], tienda: h['Tienda'], area: h['Área'], s: h['S'], punto: h['Punto'],
+    critico: h['Crítico'] === 'Sí', repetido: h['Repetido'] === 'Sí', responsable: h['Responsable'],
+    fechaCompromiso: h['Fecha compromiso'], estatus: vencido5S_(h, hoy) ? 'Vencido' : h['Estatus'],
+    comentario: h['Comentario'], foto: h['Foto'], hallazgoAnterior: h['Hallazgo anterior'], fechaCierre: h['Fecha cierre'],
+    cerro: h['Cerró'], comentarioCierre: h['Comentario cierre'], fotoCierre: h['Foto cierre'],
+  };
+}
+
+/** Cierra un hallazgo desde Pendientes. Reintentar el mismo cierre no cambia nada. */
+function cerrarHallazgo5S_(c) {
+  c = c || {};
+  var cerro = String(c.cerro || '').trim();
+  var comentario = String(c.comentario || '').trim();
+  if (!cerro || !comentario) throw new Error('Falta quién cierra y qué se hizo.');
+  var h = buscarObjeto_('S5_Hallazgos', 'ID', c.id);
+  if (!h) throw new Error('Ese hallazgo ya no existe: el área se volvió a capturar. Actualiza la pantalla.');
+  if (h['Estatus'] === 'Corregido') {
+    if (h['Cerró'] === cerro && h['Comentario cierre'] === comentario) return hallazgo5S_(h, hoy_());
+    throw new Error('Ya lo cerró ' + h['Cerró'] + ' el ' + h['Fecha cierre'] + '.');
+  }
+  if (h['Estatus'] !== 'Abierto') throw new Error('Volvió a fallar en otro recorrido: cierra el hallazgo más nuevo.');
+  actualizarFila_('S5_Hallazgos', 'ID', c.id, {
+    'Estatus': 'Corregido', 'Fecha cierre': hoy_(), 'Cerró': cerro, 'Comentario cierre': comentario,
+    'Foto cierre': guardarImagen_(c.foto, 'Fotos', h['Folio'] + '_' + h['Punto'] + '_despues'),
+  });
+  return hallazgo5S_(buscarObjeto_('S5_Hallazgos', 'ID', c.id), hoy_());
+}
+
+function recorrido5S_(r, filas) {
+  return {
+    id: r['ID'], folio: r['Folio'], tienda: r['Tienda'], semana: r['Semana'], fecha: r['Fecha'], capturo: r['Capturó'],
+    estatus: r['Estatus'], calificacion: r['Calificación'] === '' ? null : Number(r['Calificación']),
+    criticosFallados: Number(r['Críticos fallados']) || 0, criticosRepetidos: Number(r['Críticos repetidos']) || 0,
+    cerrado: r['Cerrado'],
+    resultados: filas.map(function (f) {
+      return {
+        area: f['Área'], s: f['S'], punto: f['Punto'], resultado: f['Resultado'], critico: f['Crítico'] === 'Sí',
+        repetido: f['Repetido'] === 'Sí', responsable: f['Responsable'], posibles: Number(f['Puntos posibles']) || 0,
+        obtenidos: Number(f['Puntos obtenidos']) || 0, comentario: f['Comentario'],
+      };
+    }),
+  };
+}
+
+function leerRecorrido5S_(folio) {
+  return recorrido5S_(buscarObjeto_('S5_Recorridos', 'Folio', folio),
+    leerObjetos_('S5_Resultados').filter(function (r) { return r['Folio'] === folio; }));
+}
+
+/** En la hoja queda "Abierto"; se considera vencido al pasar su fecha compromiso. */
+function vencido5S_(h, fecha) {
+  return h['Estatus'] === 'Abierto' && !!h['Fecha compromiso'] && h['Fecha compromiso'] < fecha;
+}
+
+/**
+ * Guarda un área completa. Abre el recorrido de esa tienda y semana si no existe.
+ * Mismo envío otra vez = no cambia nada. Envío distinto con el recorrido abierto = corrige el área.
+ */
+function guardarArea5S_(e) {
+  if (!e || !e.envio) throw new Error('No llegó el área completa.');
+  if (!e.capturo) throw new Error('Falta quién captura.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.fecha || ''))) throw new Error('La fecha no es válida.');
+  if (e.fecha > hoy_()) throw new Error('La fecha del recorrido no puede ser futura.');
+  var area = areas5S_().filter(function (a) { return a.tienda === e.tienda && a.area === e.area; })[0];
+  if (!area) throw new Error('No existe el área ' + e.area + ' en ' + e.tienda + '. Revisa la pestaña S5_Areas.');
+
+  var semana = lunes_(e.fecha);
+  var todos = leerObjetos_('S5_Recorridos').filter(function (r) { return r['Tienda'] === e.tienda; });
+  var rec = todos.filter(function (r) { return r['Semana'] === semana; })[0];
+  var fecha = rec ? rec['Fecha'] : e.fecha; // todo el recorrido lleva la fecha en que empezó
+  var puntos = puntos5S_(area.tipo).filter(function (p) { return p[0] !== 'P21'; });
+  var respuestas = e.respuestas || {};
+  puntos.forEach(function (p) { validarPunto5S_(p, respuestas[p[0]], e.fecha); });
+
+  var resultados = leerObjetos_('S5_Resultados').filter(function (r) { return r['Tienda'] === e.tienda && r['Área'] === e.area; });
+  var hallazgos = leerObjetos_('S5_Hallazgos').filter(function (h) { return h['Tienda'] === e.tienda && h['Área'] === e.area; });
+  var previos = rec ? resultados.filter(function (r) { return r['Folio'] === rec['Folio']; }) : [];
+
+  if (previos.length) {
+    if (mismoEnvio5S_(e, puntos, previos, hallazgos, rec['Folio'])) {
+      actualizarTotales5S_(rec['Folio']);
+      return leerRecorrido5S_(rec['Folio']);
+    }
+  }
+  if (rec && rec['Estatus'] === 'Cerrado') throw new Error('El recorrido de esa semana ya está cerrado (' + rec['Folio'] + ').');
+  if (todos.some(function (r) { return r['Semana'] > semana; })) throw new Error('Ya hay un recorrido más nuevo de ' + e.tienda + '. Esta semana ya no se puede cambiar.');
+
+  if (!rec) {
+    rec = { 'Folio': siguienteFolio_('S5_Recorridos', '5S') };
+    agregarFila_('S5_Recorridos', {
+      'Folio': rec['Folio'], 'Tienda': e.tienda, 'Semana': semana, 'Fecha': fecha, 'Capturó': e.capturo,
+      'Estatus': 'Abierto', 'Críticos fallados': 0, 'Críticos repetidos': 0, 'Registrado': ahora_(),
+    });
+  } else {
+    // También limpia un guardado que se haya quedado a medias.
+    deshacerArea5S_(rec['Folio'], hallazgos, e);
+    hallazgos = leerObjetos_('S5_Hallazgos').filter(function (h) { return h['Tienda'] === e.tienda && h['Área'] === e.area; });
+  }
+  var folio = rec['Folio'];
+
+  // Recorrido anterior en que se revisó esta misma área.
+  var semanaDe = {};
+  todos.forEach(function (r) { semanaDe[r['Folio']] = r['Semana']; });
+  var antes = resultados.filter(function (r) { return semanaDe[r['Folio']] < semana; });
+  var ultima = antes.reduce(function (m, r) { return semanaDe[r['Folio']] > m ? semanaDe[r['Folio']] : m; }, '');
+  var anterior = {};
+  antes.forEach(function (r) { if (semanaDe[r['Folio']] === ultima) anterior[r['Punto']] = r['Resultado']; });
+
+  var responsable = area.responsable || String(e.responsable || '').trim() || 'Sin responsable';
+  var hayVencidoRepetido = false;
+  var filas = [];
+  var nuevos = [];
+  var cambios = [];
+  var fila = function (p, resultado, comentario) {
+    var valor = resultado === 'No aplica' ? 0 : p[3] ? 3 : 1;
+    var repetido = resultado === 'No' && anterior[p[0]] === 'No';
+    filas.push({
+      'Folio': folio, 'Fecha': fecha, 'Tienda': e.tienda, 'Área': e.area, 'S': p[1], 'Punto': p[0], 'Resultado': resultado,
+      'Crítico': p[3] ? 'Sí' : 'No', 'Repetido': repetido ? 'Sí' : 'No', 'Responsable': responsable,
+      'Puntos posibles': valor, 'Puntos obtenidos': resultado === 'Sí' ? valor : 0, 'Comentario': comentario,
+    });
+    return repetido;
+  };
+
+  puntos.forEach(function (p) {
+    var r = respuestas[p[0]];
+    var comentario = String(r.comentario || '').trim();
+    var repetido = fila(p, r.resultado, comentario);
+    var abiertos = hallazgos.filter(function (h) { return h['Punto'] === p[0] && h['Estatus'] === 'Abierto'; });
+    if (r.resultado === 'Sí') {
+      abiertos.forEach(function (h) {
+        cambios.push([h['ID'], { 'Estatus': 'Corregido', 'Fecha cierre': e.fecha, 'Cerró': e.capturo, 'Comentario cierre': cierreAuto5S_(folio) }]);
+      });
+    }
+    if (r.resultado !== 'No') return;
+    abiertos.forEach(function (h) {
+      if (vencido5S_(h, e.fecha)) hayVencidoRepetido = true;
+      cambios.push([h['ID'], { 'Estatus': 'Reincidió' }]);
+    });
+    nuevos.push({
+      'ID': e.envio + '-' + p[0], 'Folio': folio, 'Fecha': e.fecha, 'Tienda': e.tienda, 'Área': e.area, 'S': p[1], 'Punto': p[0],
+      'Crítico': p[3] ? 'Sí' : 'No', 'Repetido': repetido ? 'Sí' : 'No', 'Responsable': String(r.responsable).trim(),
+      'Fecha compromiso': r.fechaCompromiso, 'Estatus': 'Abierto', 'Comentario': comentario,
+      'Foto': guardarImagen_(r.foto, 'Fotos', folio + '_' + area.id + '_' + p[0]),
+      'Hallazgo anterior': abiertos.length ? abiertos[abiertos.length - 1]['ID'] : '',
+    });
+  });
+  // P21 lo contesta el script y no genera hallazgo: el original ya tiene seguimiento.
+  fila(PUNTOS_5S[PUNTOS_5S.length - 1], hayVencidoRepetido ? 'No' : 'Sí', '');
+
+  // Primero lo nuevo y al final los resultados: si se corta a la mitad, el reintento lo rehace completo.
+  agregarFilas_('S5_Hallazgos', nuevos);
+  cambios.forEach(function (c) { actualizarFila_('S5_Hallazgos', 'ID', c[0], c[1]); });
+  agregarFilas_('S5_Resultados', filas);
+  actualizarTotales5S_(folio);
+  return leerRecorrido5S_(folio);
+}
+
+function validarPunto5S_(p, r, fecha) {
+  if (!r || ['Sí', 'No', 'No aplica'].indexOf(r.resultado) < 0) throw new Error('Falta contestar ' + p[0] + '.');
+  var comentario = String(r.comentario || '').trim();
+  if (r.resultado === 'No aplica' && p[3] && !comentario) throw new Error(p[0] + ' es crítico: "No aplica" necesita comentario.');
+  if (r.resultado !== 'No') return;
+  var responsable = String(r.responsable || '').trim();
+  if (!comentario) throw new Error(p[0] + ': falta el comentario.');
+  if (p[3] && !r.foto) throw new Error(p[0] + ' es crítico: falta la foto.');
+  if (!responsable || mismoNombre_(responsable, 'Sin responsable')) throw new Error(p[0] + ': falta el responsable.');
+  var maxima = p[3] ? sumarDias_(fecha, 2) : sumarDias_(lunes_(fecha), 6);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.fechaCompromiso || '')) || r.fechaCompromiso < fecha || r.fechaCompromiso > maxima) {
+    throw new Error(p[0] + ': la fecha compromiso debe estar entre ' + fecha + ' y ' + maxima + '.');
+  }
+}
+
+/** ¿Lo que llegó es exactamente lo que ya está guardado? (reintento por falta de señal) */
+function mismoEnvio5S_(e, puntos, previos, hallazgos, folio) {
+  var porPunto = {};
+  previos.forEach(function (r) { porPunto[r['Punto']] = r; });
+  if (previos.length !== puntos.length + 1) return false;
+  var ids = hallazgos.filter(function (h) { return h['Folio'] === folio; }).map(function (h) { return h['ID']; });
+  var esperados = 0;
+  return puntos.every(function (p) {
+    var r = e.respuestas[p[0]];
+    var g = porPunto[p[0]];
+    if (!g || g['Resultado'] !== r.resultado || g['Comentario'] !== String(r.comentario || '').trim()) return false;
+    if (r.resultado !== 'No') return true;
+    esperados++;
+    return ids.indexOf(e.envio + '-' + p[0]) >= 0;
+  }) && ids.length === esperados;
+}
+
+function cierreAuto5S_(folio) { return 'Salió bien en el recorrido ' + folio; }
+
+/** Quita lo que esta área había guardado en este recorrido y regresa los hallazgos anteriores a como estaban. */
+function deshacerArea5S_(folio, hallazgos, e) {
+  var propios = hallazgos.filter(function (h) { return h['Folio'] === folio; });
+  if (propios.some(function (h) { return h['Estatus'] !== 'Abierto'; })) {
+    throw new Error('Esta área ya tiene un hallazgo cerrado; ya no se puede cambiar.');
+  }
+  var puntosPropios = propios.map(function (h) { return h['Punto']; });
+  hallazgos.forEach(function (h) {
+    if (h['Folio'] === folio) return;
+    if (h['Estatus'] === 'Corregido' && h['Comentario cierre'] === cierreAuto5S_(folio)) {
+      actualizarFila_('S5_Hallazgos', 'ID', h['ID'], { 'Estatus': 'Abierto', 'Fecha cierre': '', 'Cerró': '', 'Comentario cierre': '' });
+    } else if (h['Estatus'] === 'Reincidió' && puntosPropios.indexOf(h['Punto']) >= 0 &&
+      propios.some(function (x) { return x['Hallazgo anterior'] === h['ID']; })) {
+      actualizarFila_('S5_Hallazgos', 'ID', h['ID'], { 'Estatus': 'Abierto' });
+    }
+  });
+  var deEstaArea = function (o) { return o['Folio'] === folio && o['Tienda'] === e.tienda && o['Área'] === e.area; };
+  borrarDonde_('S5_Resultados', deEstaArea);
+  borrarDonde_('S5_Hallazgos', deEstaArea);
+}
+
+function actualizarTotales5S_(folio) {
+  var criticos = leerObjetos_('S5_Resultados').filter(function (r) {
+    return r['Folio'] === folio && r['Crítico'] === 'Sí' && r['Resultado'] === 'No';
+  });
+  actualizarFila_('S5_Recorridos', 'Folio', folio, {
+    'Críticos fallados': criticos.length,
+    'Críticos repetidos': criticos.filter(function (r) { return r['Repetido'] === 'Sí'; }).length,
+  });
+}
+
+function cerrarRecorrido5S_(folio) {
+  var rec = buscarObjeto_('S5_Recorridos', 'Folio', folio);
+  if (!rec) throw new Error('No se encontró el recorrido ' + folio + '.');
+  if (rec['Estatus'] === 'Cerrado') return leerRecorrido5S_(folio); // reintento
+  var porArea = {};
+  leerObjetos_('S5_Resultados').forEach(function (r) {
+    if (r['Folio'] !== folio) return;
+    var a = porArea[r['Área']] = porArea[r['Área']] || { posibles: 0, obtenidos: 0 };
+    a.posibles += Number(r['Puntos posibles']) || 0;
+    a.obtenidos += Number(r['Puntos obtenidos']) || 0;
+  });
+  var faltan = areas5S_().filter(function (a) { return a.tienda === rec['Tienda'] && !porArea[a.area]; });
+  if (faltan.length) {
+    throw new Error('Faltan ' + faltan.length + ' áreas por capturar: ' + faltan.slice(0, 5).map(function (a) { return a.area; }).join(', ') +
+      (faltan.length > 5 ? '…' : '') + '.');
+  }
+  actualizarTotales5S_(folio);
+  var cambio = { 'Estatus': 'Cerrado', 'Cerrado': ahora_() };
+  var calificacion = calificacion5S_(porArea);
+  if (calificacion !== null) cambio['Calificación'] = calificacion;
+  actualizarFila_('S5_Recorridos', 'Folio', folio, cambio);
+  return leerRecorrido5S_(folio);
+}
+
+/** Con mezanine y prebodegas: 50% y 50%. Si no, promedio de sus áreas. Redondea a 1 decimal al final. */
+function calificacion5S_(porArea) {
+  var pre = [], resto = [];
+  Object.keys(porArea).forEach(function (nombre) {
+    var a = porArea[nombre];
+    if (a.posibles) (nombre.indexOf('Prebodega') === 0 ? pre : resto).push(a.obtenidos / a.posibles * 100);
+  });
+  var promedio = function (l) { return l.length ? l.reduce(function (s, x) { return s + x; }, 0) / l.length : null; };
+  var p = promedio(pre), r = promedio(resto);
+  if (p === null && r === null) return null;
+  var total = p === null ? r : r === null ? p : p * 0.5 + r * 0.5;
+  return Math.round(total * 10) / 10;
+}
+
+function sumarDias_(fecha, dias) {
+  var p = String(fecha).split('-');
+  return new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + dias)).toISOString().slice(0, 10);
+}
+
+/** Mismo nombre ignorando acentos, mayúsculas y espacios de más (igual que mismoNombre en la app). */
+function mismoNombre_(a, b) {
+  var n = function (s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' '); };
+  return !!n(a) && n(a) === n(b);
+}
+
 // ---------------------------------------------------------------- folios
 
 /** PREFIJO-AAAAMMDD-0001: consecutivo del día, buscando el mayor ya usado en la pestaña. */
@@ -618,9 +1051,28 @@ function borrarFilas_(nombre, columna, valor) {
   return borradas;
 }
 
+/** Borra las filas que cumplen la condición (recibe la fila como objeto { encabezado: texto }). */
+function borrarDonde_(nombre, condicion) {
+  var h = hoja_(nombre);
+  if (h.getLastRow() < 2) return 0;
+  var enc = encabezadosDe_(h);
+  var filas = h.getRange(2, 1, h.getLastRow() - 1, enc.length).getDisplayValues();
+  var borradas = 0;
+  for (var f = filas.length - 1; f >= 0; f--) {
+    var o = {};
+    enc.forEach(function (e, j) { o[e] = filas[f][j]; });
+    if (condicion(o)) { h.deleteRow(f + 2); borradas++; }
+  }
+  return borradas;
+}
+
 function activo_(o) {
   var v = String(o['Activo'] || '').trim().toLowerCase();
   return v !== 'no' && v !== 'n' && v !== 'false' && v !== '0';
+}
+
+function hoy_() {
+  return Utilities.formatDate(new Date(), ZONA, 'yyyy-MM-dd');
 }
 
 function ahora_() {
